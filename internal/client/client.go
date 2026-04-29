@@ -47,6 +47,8 @@ type OSCClient struct {
 	wsConn         *websocket.Conn
 	wsMu           sync.Mutex
 	writeMu        sync.Mutex
+	userID         int
+	userIDMu       sync.RWMutex
 	udpConn        *osc.Client
 	udpServer      *osc.Server
 	sessionToken   string
@@ -146,6 +148,15 @@ func (c *OSCClient) startUDPListener() error {
 
 	addr := fmt.Sprintf("%s:%d", c.cfg.ClientAddress, c.cfg.ClientPort)
 	dispatcher := osc.NewStandardDispatcher()
+	dispatcher.AddMsgHandler("/data", func(msg *osc.Message) {
+		c.forwardToWebSocket(msg)
+	})
+	dispatcher.AddMsgHandler("/code", func(msg *osc.Message) {
+		c.forwardToWebSocket(msg)
+	})
+	dispatcher.AddMsgHandler("/text", func(msg *osc.Message) {
+		c.forwardToWebSocket(msg)
+	})
 	dispatcher.AddMsgHandler("/"+c.cfg.Network, func(msg *osc.Message) {
 		c.forwardToWebSocket(msg)
 	})
@@ -192,6 +203,7 @@ func (c *OSCClient) connectWebSocket() {
 			continue
 		}
 		c.sessionToken = reg.SessionToken
+		c.setUserID(reg.ID)
 		log.Printf("Registered as \"%s\" id=%d in network \"%s\"", reg.Username, reg.ID, reg.Network)
 
 		wsURL := buildWebSocketURL(c.cfg.ServerAddress, c.cfg.ServerPort, c.cfg.Network, c.cfg.Username, c.sessionToken)
@@ -360,13 +372,21 @@ func (c *OSCClient) forwardToWebSocket(msg *osc.Message) {
 	}
 
 	oscAddress := msg.Address
+	dataAddr := "/data"
 	networkAddr := "/" + c.cfg.Network
+	codeLocalAddr := "/code"
 	codeAddr := "/code/" + c.cfg.Network
+	textLocalAddr := "/text"
 	textAddr := "/text/" + c.cfg.Network
 
 	switch {
-	case oscAddress == networkAddr:
-		data, err := msg.MarshalBinary()
+	case oscAddress == dataAddr || oscAddress == networkAddr:
+		normalized, err := c.normalizeLocalDataMessage(msg)
+		if err != nil {
+			log.Printf("Dropping %s: %v", oscAddress, err)
+			return
+		}
+		data, err := normalized.MarshalBinary()
 		if err != nil {
 			log.Printf("Failed to marshal OSC message: %v", err)
 			return
@@ -375,9 +395,9 @@ func (c *OSCClient) forwardToWebSocket(msg *osc.Message) {
 			log.Printf("Failed to send OSC over WS: %v", err)
 			return
 		}
-		log.Printf("UDP → WS %s %v", msg.Address, msg.Arguments)
+		log.Printf("UDP → WS %s %v", normalized.Address, normalized.Arguments)
 
-	case oscAddress == codeAddr || oscAddress == textAddr:
+	case oscAddress == codeLocalAddr || oscAddress == textLocalAddr || oscAddress == codeAddr || oscAddress == textAddr:
 		if len(msg.Arguments) == 0 {
 			log.Printf("Dropping %s: no payload argument", oscAddress)
 			return
@@ -388,7 +408,7 @@ func (c *OSCClient) forwardToWebSocket(msg *osc.Message) {
 			return
 		}
 		msgType := "text"
-		if oscAddress == codeAddr {
+		if oscAddress == codeAddr || oscAddress == codeLocalAddr {
 			msgType = "code"
 		}
 		wsMsg := WSMessage{
@@ -470,6 +490,52 @@ func (c *OSCClient) closeUDPListener() {
 	if c.udpServer != nil {
 		c.udpServer.CloseConnection()
 	}
+}
+
+func (c *OSCClient) normalizeLocalDataMessage(msg *osc.Message) (*osc.Message, error) {
+	param, value, err := extractLocalParamValue(msg.Arguments)
+	if err != nil {
+		return nil, err
+	}
+
+	return osc.NewMessage(
+		"/"+c.cfg.Network,
+		int32(c.getUserID()),
+		param,
+		value,
+		c.cfg.Username,
+		c.cfg.Network,
+	), nil
+}
+
+func extractLocalParamValue(args []interface{}) (string, interface{}, error) {
+	if len(args) >= 2 {
+		if param, ok := args[0].(string); ok {
+			return param, args[1], nil
+		}
+	}
+
+	// Backward compatibility for older local app patches that sent:
+	// [userid, param, value, performer, network]. Identity is ignored.
+	if len(args) >= 3 {
+		if param, ok := args[1].(string); ok {
+			return param, args[2], nil
+		}
+	}
+
+	return "", nil, fmt.Errorf("expected [param value]")
+}
+
+func (c *OSCClient) setUserID(userID int) {
+	c.userIDMu.Lock()
+	defer c.userIDMu.Unlock()
+	c.userID = userID
+}
+
+func (c *OSCClient) getUserID() int {
+	c.userIDMu.RLock()
+	defer c.userIDMu.RUnlock()
+	return c.userID
 }
 
 func (c *OSCClient) writeWebSocketMessage(conn *websocket.Conn, messageType int, data []byte) error {

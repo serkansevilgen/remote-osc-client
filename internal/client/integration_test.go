@@ -473,7 +473,7 @@ func TestIntegration_UDPSendBinary(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 
 	// local app sends OSC to client's UDP listener
-	msg := osc.NewMessage("/test", int32(0), "kvol", float32(0.5), "bob", "test")
+	msg := osc.NewMessage("/data", "freq", float32(440.0))
 	clientUDPAddr := fmt.Sprintf("127.0.0.1:%d", clientPort)
 	if err := sendUDP(clientUDPAddr, msg); err != nil {
 		t.Fatalf("send UDP failed: %v", err)
@@ -508,6 +508,18 @@ func TestIntegration_UDPSendBinary(t *testing.T) {
 	}
 	if m.Address != "/test" {
 		t.Errorf("expected address /test, got %s", m.Address)
+	}
+	if len(m.Arguments) != 5 {
+		t.Fatalf("expected 5 args, got %d", len(m.Arguments))
+	}
+	if m.Arguments[1] != "freq" {
+		t.Errorf("expected param freq, got %v", m.Arguments[1])
+	}
+	if m.Arguments[3] != "bridge" {
+		t.Errorf("expected username bridge injected by client, got %v", m.Arguments[3])
+	}
+	if m.Arguments[4] != "test" {
+		t.Errorf("expected network test injected by client, got %v", m.Arguments[4])
 	}
 }
 
