@@ -46,6 +46,7 @@ type OSCClient struct {
 	cfg            *Config
 	wsConn         *websocket.Conn
 	wsMu           sync.Mutex
+	writeMu        sync.Mutex
 	udpConn        *osc.Client
 	udpServer      *osc.Server
 	sessionToken   string
@@ -270,7 +271,7 @@ func (c *OSCClient) pingLoop(conn *websocket.Conn, done <-chan struct{}) {
 		case <-c.stopCh:
 			return
 		case <-ticker.C:
-			if err := conn.WriteControl(websocket.PingMessage, []byte("ping"), time.Now().Add(5*time.Second)); err != nil {
+			if err := c.writeWebSocketControl(conn, websocket.PingMessage, []byte("ping"), time.Now().Add(5*time.Second)); err != nil {
 				return
 			}
 		}
@@ -370,7 +371,7 @@ func (c *OSCClient) forwardToWebSocket(msg *osc.Message) {
 			log.Printf("Failed to marshal OSC message: %v", err)
 			return
 		}
-		if err := conn.WriteMessage(websocket.BinaryMessage, data); err != nil {
+		if err := c.writeWebSocketMessage(conn, websocket.BinaryMessage, data); err != nil {
 			log.Printf("Failed to send OSC over WS: %v", err)
 			return
 		}
@@ -401,7 +402,7 @@ func (c *OSCClient) forwardToWebSocket(msg *osc.Message) {
 			log.Printf("Failed to marshal WS text message: %v", err)
 			return
 		}
-		if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		if err := c.writeWebSocketMessage(conn, websocket.TextMessage, data); err != nil {
 			log.Printf("Failed to send text over WS: %v", err)
 			return
 		}
@@ -469,4 +470,16 @@ func (c *OSCClient) closeUDPListener() {
 	if c.udpServer != nil {
 		c.udpServer.CloseConnection()
 	}
+}
+
+func (c *OSCClient) writeWebSocketMessage(conn *websocket.Conn, messageType int, data []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return conn.WriteMessage(messageType, data)
+}
+
+func (c *OSCClient) writeWebSocketControl(conn *websocket.Conn, messageType int, data []byte, deadline time.Time) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return conn.WriteControl(messageType, data, deadline)
 }
