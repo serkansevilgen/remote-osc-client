@@ -1,93 +1,172 @@
 # Remote OSC Client — App Examples
 
-Each example communicates with the Go client via UDP on `127.0.0.1`:
+These examples use the same tiny synth or control flow and the same OSC protocol in every app:
 
-- **Receive**: Go client sends to `appPort` (default `7770`)
-- **Send**: Local app sends to `clientPort` (default `1337`)
+- **Synth**: sine oscillator
+- **Parameters**: `freq` and `amp`
+- **No JavaScript**. Csound, SuperCollider, and Pure Data use built-in OSC support. Python uses a small standard-library OSC helper in the example. Max uses [CNMAT Externals objects for Max & MSP](https://cnmat.berkeley.edu/downloads) for OSC encode/decode.
+- **Important behavior**: local controls do not change the synth directly. They send OSC to the Go client. The synth changes only when OSC comes back from the Go client after travelling through the Remote OSC server.
 
-Both ports are on the same machine. The Go client bridges them to the WebSocket server.
+This makes the examples demonstrate the real network path instead of only local parameter changes.
+
+## Port Direction
+
+Default ports match the guided client setup:
+
+```text
+Local app sends controls to:
+  127.0.0.1:1337   Go client clientPort
+
+Local app receives network data from:
+  127.0.0.1:7770   Go client appPort
+```
+
+Full path:
+
+```text
+Local control
+  -> OSC /data [freq value] or /data [amp value]
+  -> 127.0.0.1:1337
+  -> Go client
+  -> client injects userid, username, and network from the active profile
+  -> WebSocket server
+  -> Go client
+  -> 127.0.0.1:7770
+  -> local sine synth
+```
 
 ## OSC Message Format
 
-Messages from the server follow this format:
+Local apps send only parameter data to the Go client:
 
+```text
+Address: /data
+Args:    [param:string, value:float]
 ```
-Address: /<network>
-Args:    [userid:int, paramname:string, value:float, performer:string, network:string]
+
+Send examples:
+
+```text
+/data ["freq", 440.0]
+/data ["amp",  0.10]
 ```
 
-Example: `/test [0, "kvol", 0.72, "alice", "test"]`
+The Go client injects the active profile identity and sends this to the server:
 
-To send messages back to other clients, your app sends OSC to `127.0.0.1:1337` with the same format.
+```text
+Address: /test
+Args:    [userid:int, param:string, value:float, performer:string, network:string]
+```
+
+Receive examples:
+
+```text
+/test [0, "freq", 440.0, "max", "test"]
+/test [0, "amp",  0.10,  "max", "test"]
+```
+
+If your client profile uses a different network name, only the receive address changes from `/test` to `/<network>`. Do not put username or network identity in local send messages; the Go client handles that.
 
 ## Prerequisites
 
-1. Start the Node.js server
-2. Create a network
-3. Start the Go client: `make build && ./dist/remote-osc-client config_test.json`
-4. Open the example for your audio environment
+1. Start the Remote OSC server.
+2. Create or join the `test` network.
+3. Start the Go client with:
 
----
+```bash
+remote-osc-client
+```
+
+4. Use the guided profile setup defaults:
+
+```text
+clientPort: 1337
+appPort:    7770
+network:    test
+```
+
+5. Open one of the examples below.
 
 ## Csound
 
-**File:** `csound/remote-osc.csd`
+File: `csound/remote-osc.csd`
 
 ```bash
+cd examples/csound
 csound remote-osc.csd
 ```
 
-Uses the `OSClisten` opcode (built into Csound 6+) to receive on port 7770, and `OSCsend` to send back on port 1337. Routes parameters (`kvol`, `kpanpos`, `kgate`, `kminfreq`) to global variables that control a simple oscillator.
+Uses built-in Csound OSC opcodes:
 
----
+- `schedule` creates short OSC send events at random intervals, similar to the Python example's random sleep loop.
+- `OSCsend` sends randomized `freq` and `amp` values to the Go client.
+- `OSClisten` receives `freq` and `amp` back from the Go client.
+- The sine synth reads only the received values.
 
 ## SuperCollider
 
-**File:** `supercollider/remote_osc.scd`
+File: `supercollider/remote_osc.scd`
 
-1. Open the file in the SuperCollider IDE
-2. Select the `SynthDef` block and press `Ctrl+Enter` / `Cmd+Enter` to compile
-3. Select the `OSCFunc` block and press `Ctrl+Enter` / `Cmd+Enter` to start listening
+1. Open the file in the SuperCollider IDE.
+2. Evaluate the whole file.
+3. Make sure the server is booted.
+4. Stop with `Cmd+Period` / `Ctrl+Period`.
 
-Uses `OSCFunc` to receive messages on port 7770. Creates one synth per user ID and updates parameters in real-time.
+Uses built-in SuperCollider OSC support:
 
----
+- `NetAddr.sendMsg` sends `freq` and `amp` once per second.
+- `OSCdef` receives `freq` and `amp`.
+- The sine synth reads only the received values.
 
 ## Pure Data
 
-**File:** `puredata/remote_osc.pd`
+File: `puredata/remote_osc.pd`
 
-Open in Pure Data. Requires the **mrpeach** library (`oscformat`, `routeOSC`, `unpackOSC`).
+Open the patch in Pure Data.
 
-Install mrpeach:
-- **macOS**: `Objects → Find externals → search "mrpeach"` (via Deken)
-- **Linux**: `sudo apt install puredata-externals-mrpeach`
-- **Windows**: Download from Deken or install via Pd's externals manager
+No externals are required. The patch uses vanilla Pure Data objects:
 
-The patch unpacks OSC messages and routes parameters to separate outlets.
+- `netreceive -u -b`
+- `netsend -u -b`
+- `oscparse`
+- `oscformat`
 
----
+The left side is the receive/synth path. The right side is the send/control path.
 
 ## Max/MSP
 
-**File:** `max/remote_osc.maxpat`
+File: `max/remote_osc.maxpat`
 
-Open in Max 8+. Requires the **CNMAT OSC externals** (`OSC-route`).
+Open the patch in Max 8+.
 
-Install CNMAT OSC:
-- **macOS/Windows**: Download from https://cnmat.berkeley.edu/downloads
-- Or use Max's Package Manager: `File → Show Package Manager → search "CNMAT"`
+Install [CNMAT Externals objects for Max & MSP](https://cnmat.berkeley.edu/downloads) first. The patch uses CNMAT OSC objects and standard Max/MSP objects:
 
-The patch receives OSC on port 7770, unpacks the arguments, and routes parameters to message boxes.
+- `udpreceive 7770 cnmat`
+- `OpenSoundControl`
+- `OSC-route /test`
+- `udpsend 127.0.0.1 1337`
+- `unpack`, `pack`, `route`
+- standard MSP objects
 
----
+The left side is the receive/synth path. The right side is the send/control path.
 
-## Architecture
+If your client profile uses a network name other than `test`, change the Max object `OSC-route /test` to match the receive address, for example `OSC-route /rehearsal`.
 
+Turn on `ezdac~`, then change the TX `freq` and `amp` number boxes. You should hear changes only after messages return through the Remote OSC path.
+
+## Python
+
+File: `python/remote_osc.py`
+
+```bash
+cd examples/python
+python3 remote_osc.py
 ```
-Local App (Csound, SC, Pd, Max)
-    │
-    ├── sends OSC ──► 127.0.0.1:1337 (clientPort) ──► Go client ──► WebSocket ──► Server ──► other clients
-    │
-    ◄── receives OSC ── 127.0.0.1:7770 (appPort) ◄── Go client ◄── WebSocket ◄── Server ◄── other clients
-```
+
+No external Python packages are required. The script includes a tiny OSC encoder/decoder for strings, ints, and floats.
+
+- The receive thread listens on `127.0.0.1:7770`.
+- The send loop sends `/data ["freq", value]` to `127.0.0.1:1337`.
+- Frequency values and sleep times are randomized so the output behaves like a small live control source.
+
+This example does not synthesize audio. It is useful for testing OSC send/receive behavior without opening an audio application.

@@ -9,62 +9,78 @@ ksmps = 64
 nchnls = 2
 0dbfs = 1
 
-; Global variables for OSC parameters
-giUserid   init 0
-giKvol     init 0.5
-giKpan     init 0.5
-giKgate    init 0
-gikFreq    init 440
+; Remote OSC example shared with Max, SuperCollider, and Pure Data.
+; instr 3 schedules random send events. instr 4 only SENDS /data [param value]
+; to the Go client.
+; The sine synth in instr 2 is changed only by data RECEIVED back on port 7770.
+
+gkFreq init 440
+gkAmp  init 0
+
+giAppPort    = 7770
+giClientPort = 1337
+giOscHandle OSCinit giAppPort
+gSAddress = "/test"
 
 instr 1
-  ; Listen for OSC messages on port 7770 (matches config.json appPort)
-  ; Expected format: /<network> [userid:int, paramname:string, value:float, performer:string, network:string]
-  kTrig, kUserid, kParam, kValue, kPerf, kNet OSClisten 7770, "/test", "ifsss"
+  ; Receive from Go client appPort.
+  ; OSC format: /test [userid:int, param:string, value:float, performer:string, network:string]
+  kUserID init 0
+  SParam init ""
+  kValue init 0
+  SPerformerIn init ""
+  SNetworkIn init ""
+
+  kTrig OSClisten giOscHandle, gSAddress, "isfss", kUserID, SParam, kValue, SPerformerIn, SNetworkIn
 
   if kTrig == 1 then
-    giUserid = kUserid
-
-    ; Route parameters by name
-    if kParam == "kvol" then
-      giKvol = kValue
-    elseif kParam == "kpanpos" then
-      giKpan = kValue
-    elseif kParam == "kgate" then
-      giKgate = kValue
-    elseif kParam == "kminfreq" then
-      gikFreq = kValue
+    if strcmpk(SParam, "freq") == 0 then
+      gkFreq = kValue
+    elseif strcmpk(SParam, "amp") == 0 then
+      gkAmp = kValue
     endif
 
-    printf "OSC RX: user=%d param=%s val=%.3f perf=%s\n", 1, kUserid, kParam, kValue, kPerf
+    printf "RX user=%d param=%s value=%.3f performer=%s\n", 1, kUserID, SParam, kValue, SPerformerIn
   endif
 endin
 
 instr 2
-  ; Simple oscillator controlled by OSC parameters
-  ; giKvol = amplitude, giKpan = pan position, giKgate = on/off
-  aSig oscili giKvol * giKgate, gikFreq, -1
-  aL = aSig * (1 - giKpan)
-  aR = aSig * giKpan
-  outs aL, aR
+  ; Sine synth. It only follows values received by instr 1.
+  kFreq portk gkFreq, 0.02
+  kAmp  portk gkAmp, 0.02
+  aSig oscili kAmp, kFreq
+  outs aSig, aSig
 endin
 
-; Optional: Send OSC back to other clients via port 1337 (clientPort)
-; Uncomment to enable bidirectional communication
-;instr 3
-;  ; Send a test message every second
-;  kTrig metro 1
-;  if kTrig == 1 then
-;    OSCsend kTrig, "127.0.0.1", 1337, "/test", "ifsss", giUserid, "kvol", giKvol, "csound", "test"
-;  endif
-;endin
+instr 3
+  ; Pick random values, schedule one send event, then schedule the next
+  ; control event after a random interval. This mirrors the Python example's
+  ; while loop with random sleep times.
+  ; Because the server echoes messages to the room, the synth changes after
+  ; instr 4 events travel through client -> server -> client -> instr 1.
+  ; The Go client injects userid, username, and network from its profile.
+  iFreq random 180, 880
+  iAmp  random 0.05, 0.25
+  iWait random 0.25, 2.0
+
+  schedule 4, 0, 0.001, iFreq, iAmp
+  schedule 3, iWait, 0.001
+endin
+
+instr 4
+  ; One-shot OSC send event. p4=freq, p5=amp.
+  iFreq = p4
+  iAmp = p5
+
+  OSCsend 1, "127.0.0.1", giClientPort, "/data", "sf", "freq", iFreq
+  OSCsend 1, "127.0.0.1", giClientPort, "/data", "sf", "amp", iAmp
+  printf_i "TX freq=%.3f amp=%.3f\n", 1, iFreq, iAmp
+endin
 
 </CsInstruments>
 <CsScore>
-; Start OSC listener (runs forever)
 i 1 0 86400
-; Start synth (runs forever)
 i 2 0 86400
-; Uncomment to enable bidirectional sending:
-; i 3 0 86400
+i 3 0 0.001
 </CsScore>
 </CsoundSynthesizer>

@@ -10,9 +10,9 @@ Local App ◄── UDP ──► Go Client ◄── WebSocket ──► Server
 
 | Type | WS Frame | OSC Address (local) | Purpose |
 |------|----------|---------------------|---------|
-| **data** | Binary (raw OSC) | `/<network>` | High-frequency control params (freq, volume, pan) |
-| **code** | Text (JSON) | `/code/<network>` | Code snippets (Csound schedule, SC code) |
-| **text** | Text (JSON) | `/text/<network>` | Chat messages between performers |
+| **data** | Binary (raw OSC) | app sends `/data`; app receives `/<network>` | High-frequency control params (`freq`, `amp`, etc.) |
+| **code** | Text (JSON) | app sends `/code`; app receives `/code/<network>` | Code snippets (Csound schedule, SC code) |
+| **text** | Text (JSON) | app sends `/text`; app receives `/text/<network>` | Chat messages between performers |
 
 ## Requirements
 
@@ -200,7 +200,20 @@ On startup the client:
 5. Forwards OSC messages bidirectionally:
    - **Server → local app**: binary OSC → UDP to `appAddress:appPort`
    - **Server → local app**: JSON code/text → OSC at `/code/<network>` or `/text/<network>` → UDP
-   - **Local app → server**: OSC from `clientPort` → binary OSC or JSON → WebSocket
+   - **Local app → server**: OSC from `clientPort` → client injects user/network identity → binary OSC or JSON → WebSocket
+
+Local apps should not include username or network identity in outgoing control messages. Send:
+
+```text
+/data ["freq", 440.0]
+/data ["amp", 0.1]
+```
+
+The client turns that into the server-facing format:
+
+```text
+/<network> [userid, "freq", 440.0, username, network]
+```
 
 ### Console output
 
@@ -212,7 +225,7 @@ Registered as "bridge" id=0 in network "test"
 Connecting to ws://127.0.0.1:8081?network=test&username=bridge&token=abc123...
 Connected — network: test, forwarding /test → UDP 127.0.0.1:7770
 OSC → /test [0 freq 440 alice test]
-UDP → WS /test [0 amp 0.1 alice test]
+UDP → WS /test [0 amp 0.1 bridge test]
 UDP → WS /code/test [schedule i1, 0, 1, 35]
 WS → UDP /text/test [ok lets move to next section]
 ```
@@ -254,13 +267,14 @@ See `examples/` for ready-to-use patches in:
 - **SuperCollider** — `examples/supercollider/remote_osc.scd`
 - **Pure Data** — `examples/puredata/remote_osc.pd`
 - **Max/MSP** — `examples/max/remote_osc.maxpat`
+- **Python** — `examples/python/remote_osc.py`
 
 All examples:
-- Use the same sine synth with `freq` and `amp` parameters.
+- Use the same sine synth or control flow with `freq` and `amp` parameters.
 - Send data OSC to `clientPort` (default `1337`).
 - Receive data OSC on `appPort` (default `7770`).
 - Route local controls through the Go client/server before changing the synth.
-- Require no external OSC packages for Max or Pure Data. Max includes a bundled `remote_osc.js` helper file.
+- Avoid JavaScript. Csound, SuperCollider, and Pure Data use built-in OSC support; Python uses standard-library OSC helpers in the example; Max uses [CNMAT Externals objects for Max & MSP](https://cnmat.berkeley.edu/downloads) (`OpenSoundControl` and `OSC-route`) for OSC encode/decode.
 
 ## Build From Source
 
