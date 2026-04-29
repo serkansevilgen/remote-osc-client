@@ -211,8 +211,8 @@ UDP OSC listener ready on 0.0.0.0:1337
 Registered as "bridge" id=0 in network "test"
 Connecting to ws://127.0.0.1:8081?network=test&username=bridge&token=abc123...
 Connected — network: test, forwarding /test → UDP 127.0.0.1:7770
-OSC → /test [0 kvol 0.72 alice test]
-UDP → WS /test [0 kpanpos 0.5 alice test]
+OSC → /test [0 freq 440 alice test]
+UDP → WS /test [0 amp 0.1 alice test]
 UDP → WS /code/test [schedule i1, 0, 1, 35]
 WS → UDP /text/test [ok lets move to next section]
 ```
@@ -256,8 +256,11 @@ See `examples/` for ready-to-use patches in:
 - **Max/MSP** — `examples/max/remote_osc.maxpat`
 
 All examples:
-- Receive data OSC on `appPort` (default `7770`)
-- Can send data/code/text OSC to `clientPort` (default `1337`)
+- Use the same sine synth with `freq` and `amp` parameters.
+- Send data OSC to `clientPort` (default `1337`).
+- Receive data OSC on `appPort` (default `7770`).
+- Route local controls through the Go client/server before changing the synth.
+- Require no external OSC packages for Max or Pure Data. Max includes a bundled `remote_osc.js` helper file.
 
 ## Build From Source
 
