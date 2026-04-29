@@ -8,6 +8,7 @@ import (
 )
 
 type Config struct {
+	Name          string `json:"name,omitempty"`
 	ServerAddress string `json:"serverAddress"`
 	ServerPort    int    `json:"serverPort"`
 	Network       string `json:"network"`
@@ -48,6 +49,43 @@ func Load(path string) (*Config, error) {
 	}
 
 	return &cfg, nil
+}
+
+func Default() Config {
+	return Config{
+		ServerAddress: "ws://127.0.0.1",
+		ServerPort:    8081,
+		Username:      "bridge",
+		ClientAddress: "0.0.0.0",
+		ClientPort:    1337,
+		AppAddress:    "127.0.0.1",
+		AppPort:       7770,
+	}
+}
+
+func (c *Config) ApplyDefaults() {
+	defaults := Default()
+	if c.ServerAddress == "" {
+		c.ServerAddress = defaults.ServerAddress
+	}
+	if c.ServerPort == 0 {
+		c.ServerPort = defaults.ServerPort
+	}
+	if c.Username == "" {
+		c.Username = defaults.Username
+	}
+	if c.ClientAddress == "" {
+		c.ClientAddress = defaults.ClientAddress
+	}
+	if c.ClientPort == 0 {
+		c.ClientPort = defaults.ClientPort
+	}
+	if c.AppAddress == "" {
+		c.AppAddress = defaults.AppAddress
+	}
+	if c.AppPort == 0 {
+		c.AppPort = defaults.AppPort
+	}
 }
 
 func (c *Config) Validate() error {

@@ -28,11 +28,11 @@ func TestConfigValidation(t *testing.T) {
 		{
 			name: "missing serverAddress",
 			cfg: Config{
-				ServerPort:  8081,
-				Network:     "test",
-				Password:    "secret",
-				AppAddress:  "127.0.0.1",
-				AppPort:     7770,
+				ServerPort: 8081,
+				Network:    "test",
+				Password:   "secret",
+				AppAddress: "127.0.0.1",
+				AppPort:    7770,
 			},
 			wantErr: true,
 		},
@@ -146,4 +146,45 @@ func TestLoadWithValidation(t *testing.T) {
 			t.Fatal("Load() expected error for invalid config, got nil")
 		}
 	})
+}
+
+func TestStoreSaveListAndActiveProfile(t *testing.T) {
+	store := &Store{Root: t.TempDir()}
+	cfg := Default()
+	cfg.Name = "My Rehearsal"
+	cfg.Network = "test-network"
+	cfg.Password = "secret"
+
+	path, err := store.SaveProfile(&cfg)
+	if err != nil {
+		t.Fatalf("SaveProfile() failed: %v", err)
+	}
+	if filepath.Base(path) != "my-rehearsal.json" {
+		t.Fatalf("expected sanitized profile filename, got %s", filepath.Base(path))
+	}
+
+	profiles, err := store.ListProfiles()
+	if err != nil {
+		t.Fatalf("ListProfiles() failed: %v", err)
+	}
+	if len(profiles) != 1 {
+		t.Fatalf("expected 1 profile, got %d", len(profiles))
+	}
+	if profiles[0].Name != "my-rehearsal" {
+		t.Fatalf("expected profile my-rehearsal, got %s", profiles[0].Name)
+	}
+
+	if err := store.SetActiveProfile(profiles[0].Name); err != nil {
+		t.Fatalf("SetActiveProfile() failed: %v", err)
+	}
+	active, name, err := store.LoadActiveProfile()
+	if err != nil {
+		t.Fatalf("LoadActiveProfile() failed: %v", err)
+	}
+	if name != "my-rehearsal" {
+		t.Fatalf("expected active profile my-rehearsal, got %s", name)
+	}
+	if active.Network != "test-network" {
+		t.Fatalf("expected network test-network, got %s", active.Network)
+	}
 }

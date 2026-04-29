@@ -1,6 +1,6 @@
 # Remote OSC Client (Go)
 
-A bidirectional WebSocket-to-UDP bridge that connects local audio applications (Csound, SuperCollider, Pure Data, Max/MSP) to the Gendy Cloud OSC server for collaborative computer music performance.
+A bidirectional WebSocket-to-UDP bridge that connects local audio applications (Csound, SuperCollider, Pure Data, Max/MSP) to the Remote OSC server for collaborative computer music performance.
 
 ```
 Local App ◄── UDP ──► Go Client ◄── WebSocket ──► Server ◄── WebSocket ──► Other Clients
@@ -16,20 +16,140 @@ Local App ◄── UDP ──► Go Client ◄── WebSocket ──► Server
 
 ## Requirements
 
-- Go 1.21+
-- Gendy Cloud OSC server running (see `remote-osc-server`)
+- Remote OSC server running (see `remote-osc-server`)
+- A local OSC app such as Max/MSP, SuperCollider, Csound, Pure Data, or another OSC-capable music tool
 
 ## Installation
 
+Download the binary for your operating system and run it from a terminal.
+
+### macOS / Linux
+
+1. Download the correct binary for your machine:
+
+| System | Binary |
+|--------|--------|
+| macOS Apple Silicon | `remote-osc-client-darwin-arm64` |
+| macOS Intel | `remote-osc-client-darwin-amd64` |
+| Linux amd64 | `remote-osc-client-linux-amd64` |
+| Linux arm64 | `remote-osc-client-linux-arm64` |
+| Raspberry Pi 3/4 | `remote-osc-client-linux-armv7` |
+| Raspberry Pi 1/2/Zero | `remote-osc-client-linux-armv6` |
+
+2. Put it somewhere stable, for example:
+
 ```bash
-make build
+mkdir -p ~/bin
+mv ~/Downloads/remote-osc-client-* ~/bin/remote-osc-client
+chmod +x ~/bin/remote-osc-client
 ```
 
-The binary will be placed in `dist/remote-osc-client`.
+3. Run it:
+
+```bash
+~/bin/remote-osc-client
+```
+
+Optional: add `~/bin` to your shell path so you can run `remote-osc-client` from any folder.
+
+For zsh, usually macOS default:
+
+```bash
+echo 'export PATH="$HOME/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+For bash:
+
+```bash
+echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+Then run:
+
+```bash
+remote-osc-client
+```
+
+### Windows
+
+1. Download `remote-osc-client-windows-amd64.exe`.
+2. Create a folder such as:
+
+```text
+C:\Users\you\remote-osc-client\
+```
+
+3. Move the `.exe` file into that folder.
+4. Open PowerShell or Command Prompt.
+5. Run:
+
+```powershell
+cd $HOME\remote-osc-client
+.\remote-osc-client-windows-amd64.exe
+```
+
+Optional: rename the file to `remote-osc-client.exe`:
+
+```powershell
+Rename-Item .\remote-osc-client-windows-amd64.exe remote-osc-client.exe
+.\remote-osc-client.exe
+```
+
+Optional: add the folder to your Windows `Path` environment variable if you want to run `remote-osc-client` from any terminal location.
 
 ## Configuration
 
-Create a `config.json` file (or use `config_test.json` as template):
+If you start the client without a config path, it opens a guided CLI flow:
+
+- Connect using a saved profile
+- Create a new profile
+- Edit a saved profile
+- Load a config file manually
+
+Profiles are stored in your home directory:
+
+```text
+~/.remote_osc/
+  profiles/
+    rehearsal.json
+  active_profile
+```
+
+On Windows, this resolves under your user home directory, for example `C:\Users\you\.remote_osc\`.
+
+The guided flow can create a network on the production server, register your username, save the profile, and mark it as the active profile. Network passwords are currently stored in plain JSON inside the saved profile.
+
+### Guided Setup Fields
+
+The setup asks for server, network, user, and local app details.
+
+In this project, **app** means the local OSC program you are connecting to the network, such as Max/MSP, SuperCollider, Csound, Pure Data, or another OSC-capable music tool.
+
+Typical local setup:
+
+```text
+Max / SuperCollider / Csound / Pd
+  sends OSC to      127.0.0.1:1337  -> Remote OSC Client
+  receives OSC from 127.0.0.1:7770  <- Remote OSC Client
+```
+
+Recommended defaults:
+
+| Prompt | Default | Meaning |
+|--------|---------|---------|
+| `Server address` | `ws://127.0.0.1` | Local/LAN server while developing. Use `wss://...` for cloud. |
+| `Server port` | `8081` | Local server port. Cloud usually uses `443`. |
+| `Network name` | none | Shared room/network name. |
+| `Network password` | none | Password for the network, if any. Stored in the profile JSON. |
+| `Username` | `bridge` | Name registered with the server. |
+| `Client listen address` | `0.0.0.0` | Address the Go client listens on for OSC from your local app. |
+| `Client listen port` | `1337` | Port your app sends OSC to. |
+| `Local app address` | `127.0.0.1` | Address of Max/SuperCollider/Csound/Pd on this machine. |
+| `Local app port` | `7770` | Port your app listens on for OSC from the network. |
+
+You can still use an explicit config file for scripts or advanced use. Create a `config.json` file (or use `config_test.json` as template):
 
 | Key | Description |
 |-----|-------------|
@@ -38,10 +158,10 @@ Create a `config.json` file (or use `config_test.json` as template):
 | `network` | Network name to join |
 | `password` | Network password (empty for passwordless networks) |
 | `username` | Name to register as (default: `"bridge"`) |
-| `clientAddress` | Local UDP receive address (usually `0.0.0.0`) |
-| `clientPort` | Local UDP receive port (messages from local apps) |
-| `appAddress` | Target app UDP address (usually `127.0.0.1`) |
-| `appPort` | Target app UDP port (messages to local app) |
+| `clientAddress` | Go client UDP listen address for OSC from Max/SuperCollider/Csound/Pd (usually `0.0.0.0`) |
+| `clientPort` | Go client UDP listen port; your local app sends OSC here |
+| `appAddress` | Target app UDP address; usually `127.0.0.1` when the app runs on the same computer |
+| `appPort` | Target app UDP port; Max/SuperCollider/Csound/Pd receives network OSC here |
 
 Example `config.json`:
 
@@ -62,19 +182,19 @@ Example `config.json`:
 ## Running
 
 ```bash
-# Using config.json by default
-./dist/remote-osc-client
+# Start guided CLI flow or connect with active saved profile
+remote-osc-client
 
 # Using specific config file
-./dist/remote-osc-client config_test.json
+remote-osc-client config_test.json
 
 # Or use argument flag
-./dist/remote-osc-client --config config_test.json
+remote-osc-client --config config_test.json
 ```
 
 On startup the client:
-1. Opens a UDP sender to `appAddress:appPort` (messages to local app)
-2. Opens a UDP listener on `clientAddress:clientPort` (messages from local app)
+1. Opens a UDP sender to `appAddress:appPort` (messages to Max/SuperCollider/Csound/Pd)
+2. Opens a UDP listener on `clientAddress:clientPort` (messages from Max/SuperCollider/Csound/Pd)
 3. Calls `POST /register` to get a user ID and session token
 4. Opens a WebSocket connection with `?network=`, `?username=`, and `?token=`
 5. Forwards OSC messages bidirectionally:
@@ -138,6 +258,16 @@ See `examples/` for ready-to-use patches in:
 All examples:
 - Receive data OSC on `appPort` (default `7770`)
 - Can send data/code/text OSC to `clientPort` (default `1337`)
+
+## Build From Source
+
+Developers can build from source with Go 1.21+:
+
+```bash
+make build
+```
+
+The locally built binary is placed in `dist/remote-osc-client`.
 
 ## Testing
 
