@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/gorilla/websocket"
 	"github.com/hypebeast/go-osc/osc"
@@ -266,6 +267,8 @@ func (c *OSCClient) readLoop(conn *websocket.Conn) {
 
 		if msgType == websocket.TextMessage {
 			c.handleTextMessage(data)
+		} else if isJSONFrame(data) {
+			c.handleTextMessage(data)
 		} else {
 			c.handleMessage(data)
 		}
@@ -298,6 +301,16 @@ func (c *OSCClient) handleMessage(data []byte) {
 	}
 
 	c.processPacket(packet)
+}
+
+func isJSONFrame(data []byte) bool {
+	for _, b := range data {
+		if unicode.IsSpace(rune(b)) {
+			continue
+		}
+		return b == '{'
+	}
+	return false
 }
 
 func (c *OSCClient) handleTextMessage(data []byte) {
